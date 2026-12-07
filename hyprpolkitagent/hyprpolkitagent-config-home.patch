@@ -1,0 +1,20 @@
+Read ~/.config/hyprpolkitagent/hyprpolkitagent.conf again when XDG_CONFIG_HOME isn't set.
+
+Since -c/--config (#80, fab8c46) the default path is built from Hyprutils::Path::getHome(), which
+already returns $HOME/.config: with .config appended again, the agent looked for
+~/.config/.config/hyprpolkitagent/hyprpolkitagent.conf and ran on its defaults. Not reported upstream
+yet; drop this once a release has the fix.
+
+--- a/src/config/Config.cpp
++++ b/src/config/Config.cpp
+@@ -10,8 +10,9 @@
+     constexpr auto REL = "hyprpolkitagent/hyprpolkitagent.conf";
+     if (auto xdg = Hyprutils::Path::getXdgConfigHome())
+         return std::filesystem::path{*xdg} / REL;
++    // hyprutils' getHome() is already $HOME/.config
+     if (auto home = Hyprutils::Path::getHome())
+-        return std::filesystem::path{*home} / ".config" / REL;
++        return std::filesystem::path{*home} / REL;
+     return std::nullopt;
+ }
+ 

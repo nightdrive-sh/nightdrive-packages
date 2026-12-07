@@ -36,7 +36,7 @@ Nightdrive's `install.sh` does this itself, with `includepkgs` limiting the repo
 | xdg-desktop-portal-hyprland | 1.4.1 | Screen sharing and other portals |
 | hyprlock | 0.9.6 | Screen locker |
 | hypridle | 0.1.8 | Idle daemon |
-| hyprpolkitagent | 0.2.0 | Polkit authentication agent |
+| hyprpolkitagent | 0.2.0^git (main, 19.11.2026) | Polkit authentication agent |
 | hyprland-guiutils | 0.2.2 | Hyprland's dialogs (hyprland-dialog, update screen) |
 | ghostty | 1.3.1 | Terminal (Install › Software › Terminals): not in Fedora or on Flathub |
 | deck | 0.1.1 | Nightdrive's Spotify player (the Deck app), so it isn't compiled on every machine |
@@ -57,7 +57,9 @@ Hyprland carries its patches beside the spec (`hyprland/sources.sh` puts them wi
 from after its release, which go with Hyprland 0.58: input capture's wheel ticks in value120 units (79d3046f), which Lan
 Mouse needs to scroll the right way on a Mac, and a monitor without a mode skipped in the blur refresh (1aa477bed3). One
 is Nightdrive's own, kept until Hyprland has an option for it: a window group's tabs (groupbar) get the windows' drop
-shadow (`hyprland-groupbar-tab-shadow.patch`); check it still applies on every Hyprland update.
+shadow (`hyprland-groupbar-tab-shadow.patch`); check it still applies on every Hyprland update. hyprpolkitagent is a snapshot of
+upstream's main for its fix that wraps a long message instead of cutting it (#85), with a patch of ours beside the spec
+for the config path main broke (`~/.config/.config/…` without `XDG_CONFIG_HOME`); back to a release once one has both.
 
 Each package's downloaded sources are checked against its `<name>/sources.sha256` before the SRPM is made
 (`tools/verify-sources.sh`): an upstream archive that was re-tagged or replaced stops the build. The file's comment

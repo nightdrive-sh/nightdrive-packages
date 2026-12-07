@@ -1,4 +1,4 @@
 # The sha256 of hyprpolkitagent's downloaded sources, checked before the SRPM is made (tools/verify-sources.sh).
-# It matched Arch Linux's own on 7.11.2026: the sha256sums of the same GitHub archive in its PKGBUILD
-# (gitlab.archlinux.org/archlinux/packaging/packages/hyprpolkitagent, at the commit of this version).
-dcb1147e28efe03f308513f9dad69ab54e3cb9eca38795c4498d968b4f5ec602  hyprpolkitagent-0.2.0.tar.gz
+# A snapshot of main has no release to check against (Arch and Fedora package 0.2.0): its files matched, one by one,
+# those of the same commit cloned with git on 7.12.2026 (git archive of dbbd98a, diff -r empty).
+b41be79347e21165d0607b6c9785e2d41a7fa91afb38a17d1e177f638dd0cdd1  hyprpolkitagent-dbbd98a.tar.gz
