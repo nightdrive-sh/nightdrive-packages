@@ -5,7 +5,7 @@
 # Releases).
 
 Name:           deck
-Version:        0.1.2
+Version:        0.2.0
 Release:        1%{?dist}
 Summary:        Spotify player for the terminal, built around your own album shelf
 
@@ -44,8 +44,9 @@ install -Dm644 assets/deck.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/ap
 %check
 # Deck's tests touch neither the network nor the home folder (Deck's CLAUDE.md); the Spotify ones are #[ignore]d
 # failed_save_rolls_back makes a folder read-only, which root (test-build.sh's container) writes in anyway
+# (skipped by name, wherever its module moves)
 RUSTFLAGS="%{build_rustflags}" cargo test -j%{_smp_build_ncpus} --profile rpm --locked --offline -- \
-    --skip shelf::tests::failed_save_rolls_back
+    --skip failed_save_rolls_back
 
 %files
 %license LICENSE LICENSE.dependencies cargo-vendor.txt
@@ -54,6 +55,12 @@ RUSTFLAGS="%{build_rustflags}" cargo test -j%{_smp_build_ncpus} --profile rpm --
 %{_datadir}/icons/hicolor/scalable/apps/deck.svg
 
 %changelog
+* Mon Dec 07 2026 Jari Lehtinen <jari@feature.fi> - 0.2.0-1
+- Data in ~/.local/share/deck (shelf, Curated, genres, history, listened), moved there on start, for Nightdrive's Hub
+- API keys in ~/.config/deck/keys.toml (owner-only, never synced), moved there from config.toml
+- deck merge: a data file edited on two computers merged by Deck itself; an open Deck shows synced changes
+- Christmas radio, and each Curated album's rough genre
+
 * Thu Oct 29 2026 Jari Lehtinen <jari@feature.fi> - 0.1.2-1
 - deck status --json: what the running Deck plays, its position and queue, for scripts and Claude
 - deck ctl save <file>: writes the running Deck's playback state, for deck ctl restore to go back to
