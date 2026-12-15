@@ -1,4 +1,4 @@
 # The sha256 of Deck's downloaded sources, checked before the SRPM is made (tools/verify-sources.sh).
-# Checked on 7.12.2026: the archive's files are those of Deck's v0.2.0 tag (16d74b7, its pax comment) in the
+# Checked on 15.12.2026: the archive's files are those of Deck's v0.3.0 tag (01f9db7, its pax comment) in the
 # deck repo. The vendored crates (Source1) are made by sources.sh from Cargo.lock, which pins their checksums.
-2bee30872981e0dcec5c00ecf7be0ff6aca1f3070ab83e3834befd92f7c1aeac  deck-0.2.0.tar.gz
+30ebb6c491e4aa436f3b06865cdcac0c2a71f846f945bbf44fb4e2344aa48980  deck-0.3.0.tar.gz

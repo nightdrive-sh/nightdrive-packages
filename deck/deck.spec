@@ -5,7 +5,7 @@
 # Releases).
 
 Name:           deck
-Version:        0.2.0
+Version:        0.3.0
 Release:        1%{?dist}
 Summary:        Spotify player for the terminal, built around your own album shelf
 
@@ -55,6 +55,11 @@ RUSTFLAGS="%{build_rustflags}" cargo test -j%{_smp_build_ncpus} --profile rpm --
 %{_datadir}/icons/hicolor/scalable/apps/deck.svg
 
 %changelog
+* Tue Dec 15 2026 Jari Lehtinen <jari@feature.fi> - 0.3.0-1
+- Last.fm removed (its settings and deck curate genres): Curated's taste comes from Deck's own data and taste.md
+- Curated's listened check uses Deck's History and listened.json
+- Old data files are copied into ~/.local/share/deck and never removed; the app icon is a rounded tile
+
 * Mon Dec 07 2026 Jari Lehtinen <jari@feature.fi> - 0.2.0-1
 - Data in ~/.local/share/deck (shelf, Curated, genres, history, listened), moved there on start, for Nightdrive's Hub
 - API keys in ~/.config/deck/keys.toml (owner-only, never synced), moved there from config.toml
