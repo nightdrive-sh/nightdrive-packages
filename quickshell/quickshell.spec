@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            1%{?dist}
+Release:            2%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -105,6 +105,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Tue Dec 15 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-2
+- Rebuild for Qt 6.11.3
+
 * Sat Nov 14 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-1
 - 0.3.2 for Hyprland 0.57's workspace addresses, with upstream 4befab5
 - No crash handler (cpptrace isn't in Fedora); vulkan-headers for screencopy
