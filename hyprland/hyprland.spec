@@ -8,7 +8,7 @@
 
 Name:           hyprland
 Version:        0.57.2
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Dynamic tiling Wayland compositor
 
 # Hyprland: BSD-3-Clause; bundled glaze (header-only, used by hyprpm/start-hyprland): MIT
@@ -26,6 +26,10 @@ Patch1:         hyprland-propRefresher-modeless-monitor.patch
 # Nightdrive's own, not upstream: a grouped window's tabs (groupbar) get the windows' drop shadow, each tab its own, with
 # decoration:shadow's values (Nightdrive #3731). Hyprland has no option for it; keep it until it does.
 Patch2:         hyprland-groupbar-tab-shadow.patch
+# Nightdrive's own, not upstream: a keymap update during input capture (a Bluetooth keyboard waking up, a modifier from
+# another keyboard) re-created the EIS keyboard without starting it emulating, so libeis dropped every key after it
+# until the next crossing: Lan Mouse left Cmd stuck on a Mac and typed nothing (Nightdrive #5284).
+Patch3:         hyprland-input-capture-keyboard-reset.patch
 
 BuildRequires:  cmake >= 3.30
 BuildRequires:  gcc-c++
@@ -145,6 +149,10 @@ rm -rf %{buildroot}%{_includedir}/glaze %{buildroot}%{_datadir}/glaze %{buildroo
 %{_datadir}/pkgconfig/hyprland.pc
 
 %changelog
+* Wed Dec 16 2026 Jari Lehtinen <jari@feature.fi> - 0.57.2-6
+- Keep input capture's keyboard emulating when a keymap update re-creates it mid-capture (keys after a
+  Bluetooth keyboard woke up never reached Lan Mouse, and a held Cmd stayed down on the Mac)
+
 * Fri Nov 27 2026 Jari Lehtinen <jari@feature.fi> - 0.57.2-5
 - Draw the windows' drop shadow under each tab of a window group (groupbar), which had none
 

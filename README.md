@@ -55,9 +55,12 @@ the exact Qt version it was built with: a Fedora Qt update makes it uninstallabl
 dependencies) and holds Qt back until it is rebuilt here. It leaves the COPR once Fedora's own is 0.3.2 or later.
 Hyprland carries its patches beside the spec (`hyprland/sources.sh` puts them with the sources). Two are upstream fixes
 from after its release, which go with Hyprland 0.58: input capture's wheel ticks in value120 units (79d3046f), which Lan
-Mouse needs to scroll the right way on a Mac, and a monitor without a mode skipped in the blur refresh (1aa477bed3). One
-is Nightdrive's own, kept until Hyprland has an option for it: a window group's tabs (groupbar) get the windows' drop
-shadow (`hyprland-groupbar-tab-shadow.patch`); check it still applies on every Hyprland update. hyprpolkitagent is a snapshot of
+Mouse needs to scroll the right way on a Mac, and a monitor without a mode skipped in the blur refresh (1aa477bed3). Two
+are Nightdrive's own: a window group's tabs (groupbar) get the windows' drop shadow
+(`hyprland-groupbar-tab-shadow.patch`), kept until Hyprland has an option for it, and input capture's keyboard keeps
+emulating when a keymap update re-creates it mid-capture (`hyprland-input-capture-keyboard-reset.patch`: a Bluetooth
+keyboard waking up left Cmd stuck on Lan Mouse's Mac), kept until upstream fixes it. Check both still apply on every
+Hyprland update. hyprpolkitagent is a snapshot of
 upstream's main for its fix that wraps a long message instead of cutting it (#85), with a patch of ours beside the spec
 for the config path main broke (`~/.config/.config/…` without `XDG_CONFIG_HOME`); back to a release once one has both.
 

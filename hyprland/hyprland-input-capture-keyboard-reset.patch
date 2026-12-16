@@ -1,0 +1,73 @@
+Nightdrive: a keyboard re-created mid-capture keeps emulating
+
+While input capture is active, a keymap update (a modifier from a keyboard that isn't the active one with
+input-capture:capture_modifiers off, or a new keyboard: a Bluetooth keyboard waking up, a virtual one)
+re-creates the EIS keyboard (CInputCaptureResource::updateKeymap -> CEis::resetKeyboard). The new device
+wasn't emulating until the next activation, and libeis drops eis_device_keyboard_key on a device that isn't,
+so a held key's release and every key after it never reached the client: Lan Mouse left Cmd stuck on a Mac
+and typed nothing until the pointer crossed again (Nightdrive #5284). CEis now remembers the sequence of the
+emulation in progress and starts a device it creates meanwhile emulating with it. Not upstream.
+---
+diff --git a/src/managers/input/Eis.cpp b/src/managers/input/Eis.cpp
+index d148e36..3fff889 100644
+--- a/src/managers/input/Eis.cpp
++++ b/src/managers/input/Eis.cpp
+@@ -185,6 +185,8 @@ void CEis::ensurePointer() {
+ 
+     eis_device_add(pointer);
+     eis_device_resume(pointer);
++    if (m_emulatingSequence)
++        eis_device_start_emulating(pointer, *m_emulatingSequence);
+ 
+     m_client.m_pointer = pointer;
+ }
+@@ -214,6 +216,12 @@ void CEis::ensureKeyboard() {
+ 
+     eis_device_add(keyboard);
+     eis_device_resume(keyboard);
++    // Re-created mid-capture (a keymap change from another keyboard): without this, a held key's release and every key
++    // after it are dropped until the next activation.
++    if (m_emulatingSequence) {
++        LOG(Log::INFO, "[EIS] Keyboard emulating, sequence {}", *m_emulatingSequence);
++        eis_device_start_emulating(keyboard, *m_emulatingSequence);
++    }
+ 
+     m_client.m_keyboard = keyboard;
+ }
+@@ -261,6 +269,7 @@ int CEis::getFileDescriptor() {
+ 
+ void CEis::startEmulating(int sequence) {
+     LOG(Log::INFO, "[EIS] Start Emulating");
++    m_emulatingSequence = sequence;
+ 
+     if (m_client.m_pointer)
+         eis_device_start_emulating(m_client.m_pointer, sequence);
+@@ -271,6 +280,7 @@ void CEis::startEmulating(int sequence) {
+ 
+ void CEis::stopEmulating() {
+     LOG(Log::INFO, "[EIS] Stop Emulating");
++    m_emulatingSequence.reset();
+ 
+     if (m_client.m_pointer)
+         eis_device_stop_emulating(m_client.m_pointer);
+diff --git a/src/managers/input/Eis.hpp b/src/managers/input/Eis.hpp
+index 5832e81..bc09543 100644
+--- a/src/managers/input/Eis.hpp
++++ b/src/managers/input/Eis.hpp
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <libeis.h>
++#include <optional>
+ #include <string>
+ #include <wayland-server-core.h>
+ 
+@@ -59,4 +60,8 @@ class CEis {
+     eis*             m_eisCtx = nullptr;
+ 
+     wl_event_source* m_eventSource = nullptr;
++
++    // The sequence of the emulation in progress (between startEmulating and stopEmulating), so a device re-created
++    // meanwhile (resetKeyboard on a keymap change) starts emulating at once: libeis drops a device's events until it does.
++    std::optional<int> m_emulatingSequence;
+ };
