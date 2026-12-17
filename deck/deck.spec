@@ -5,7 +5,7 @@
 # Releases).
 
 Name:           deck
-Version:        0.3.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Spotify player for the terminal, built around your own album shelf
 
@@ -55,6 +55,10 @@ RUSTFLAGS="%{build_rustflags}" cargo test -j%{_smp_build_ncpus} --profile rpm --
 %{_datadir}/icons/hicolor/scalable/apps/deck.svg
 
 %changelog
+* Thu Dec 17 2026 Jari Lehtinen <jari@feature.fi> - 0.3.1-1
+- deck curate fails (non-zero exit) when Claude Code exits with an error
+- The Curated launchd job is sh.nightdrive.deck-curate; install-curate.sh removes the old one
+
 * Tue Dec 15 2026 Jari Lehtinen <jari@feature.fi> - 0.3.0-1
 - Last.fm removed (its settings and deck curate genres): Curated's taste comes from Deck's own data and taste.md
 - Curated's listened check uses Deck's History and listened.json
