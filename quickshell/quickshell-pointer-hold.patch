@@ -1,0 +1,309 @@
+Quickshell.Wayland: PointerHold, the touchpad's hold gesture (pointer-gestures v3)
+
+libinput reports fingers resting on the touchpad as a hold gesture, which a toolkit uses to stop a kinetic scroll the
+moment the fingers touch again (GTK, Firefox, Chromium). Qt's wayland client binds pointer-gestures at version 1 for
+swipe and pinch only, so a Qt app never hears it. This binds the protocol at version 3 beside Qt's binding, gets a
+hold gesture for each seat's pointer (Qt's own wl_pointer) and exposes it to QML as the PointerHold singleton:
+available, held, began(window, fingers) and ended(cancelled). Nightdrive's kit stops its scroll glide on began
+(Nightdrive #5645). Ours; not upstream.
+
+diff --git a/src/wayland/CMakeLists.txt b/src/wayland/CMakeLists.txt
+index 509fd91..646e5d4 100644
+--- a/src/wayland/CMakeLists.txt
++++ b/src/wayland/CMakeLists.txt
+@@ -132,6 +132,9 @@ list(APPEND WAYLAND_MODULES Quickshell.Wayland._IdleNotify)
+ add_subdirectory(shortcuts_inhibit)
+ list(APPEND WAYLAND_MODULES Quickshell.Wayland._ShortcutsInhibitor)
+ 
++add_subdirectory(pointer_hold)
++list(APPEND WAYLAND_MODULES Quickshell.Wayland._PointerHold)
++
+ add_subdirectory(windowmanager)
+ 
+ # widgets for qmenu
+diff --git a/src/wayland/pointer_hold/CMakeLists.txt b/src/wayland/pointer_hold/CMakeLists.txt
+new file mode 100644
+index 0000000..f9a400a
+--- /dev/null
++++ b/src/wayland/pointer_hold/CMakeLists.txt
+@@ -0,0 +1,25 @@
++qt_add_library(quickshell-wayland-pointer-hold STATIC
++	proto.cpp
++	qml.cpp
++)
++
++qt_add_qml_module(quickshell-wayland-pointer-hold
++	URI Quickshell.Wayland._PointerHold
++	VERSION 0.1
++	DEPENDENCIES QtQuick
++)
++
++install_qml_module(quickshell-wayland-pointer-hold)
++
++qs_add_module_deps_light(quickshell-wayland-pointer-hold Quickshell)
++
++wl_proto(wlp-pointer-gestures pointer-gestures-unstable-v1 "${WAYLAND_PROTOCOLS}/unstable/pointer-gestures")
++
++target_link_libraries(quickshell-wayland-pointer-hold PRIVATE
++	Qt::Quick Qt::WaylandClient Qt::WaylandClientPrivate wayland-client
++	wlp-pointer-gestures
++)
++
++qs_module_pch(quickshell-wayland-pointer-hold SET large)
++
++target_link_libraries(quickshell PRIVATE quickshell-wayland-pointer-holdplugin)
+diff --git a/src/wayland/pointer_hold/proto.cpp b/src/wayland/pointer_hold/proto.cpp
+new file mode 100644
+index 0000000..3eea8ed
+--- /dev/null
++++ b/src/wayland/pointer_hold/proto.cpp
+@@ -0,0 +1,80 @@
++#include "proto.hpp"
++
++#include <private/qwaylanddisplay_p.h>
++#include <private/qwaylandinputdevice_p.h>
++#include <private/qwaylandintegration_p.h>
++#include <private/qwaylandwindow_p.h>
++#include <qlogging.h>
++#include <qloggingcategory.h>
++#include <qwaylandclientextension.h>
++
++#include "../../core/logcat.hpp"
++
++namespace qs::wayland::pointer_hold::impl {
++
++namespace {
++QS_LOGGING_CATEGORY(logPointerHold, "quickshell.wayland.pointer_hold", QtWarningMsg);
++}
++
++PointerGestures::PointerGestures(): QWaylandClientExtensionTemplate(3) { this->initialize(); }
++
++PointerGestures* PointerGestures::instance() {
++	static auto* instance = new PointerGestures(); // NOLINT
++	if (!instance->isInitialized()) return nullptr;
++	if (instance->QtWayland::zwp_pointer_gestures_v1::version()
++	    < ZWP_POINTER_GESTURES_V1_GET_HOLD_GESTURE_SINCE_VERSION)
++	{
++		qCDebug(logPointerHold) << "Compositor's pointer-gestures has no hold gesture";
++		return nullptr;
++	}
++	return instance;
++}
++
++const QList<HoldGesture*>& PointerGestures::holdGestures() {
++	if (!this->mHoldGestures.isEmpty()) return this->mHoldGestures;
++
++	// The seats' pointers as Qt has them now, after its startup roundtrips have told it each seat's capabilities.
++	// While no seat has a pointer (no touchpad or mouse yet) the next PointerHold (a reload) looks again; once
++	// gestures exist, a seat that gains a pointer later isn't followed.
++	auto* display = QtWaylandClient::QWaylandIntegration::instance()->display();
++	for (auto* device: display->inputDevices()) {
++		auto* pointer = device->pointer();
++		if (pointer == nullptr) continue;
++		auto* gesture = new HoldGesture(this->get_hold_gesture(pointer->wl_pointer()));
++		this->mHoldGestures.append(gesture);
++		qCDebug(logPointerHold) << "Created hold gesture" << gesture << "for seat" << device->seatname();
++	}
++
++	return this->mHoldGestures;
++}
++
++HoldGesture::HoldGesture(::zwp_pointer_gesture_hold_v1* gesture)
++    : QtWayland::zwp_pointer_gesture_hold_v1(gesture) {}
++
++HoldGesture::~HoldGesture() {
++	if (this->isInitialized()) this->destroy();
++}
++
++void HoldGesture::zwp_pointer_gesture_hold_v1_begin(
++    quint32 /*serial*/,
++    quint32 /*time*/,
++    ::wl_surface* surface,
++    quint32 fingers
++) {
++	auto* waylandWindow =
++	    surface == nullptr ? nullptr : QtWaylandClient::QWaylandWindow::fromWlSurface(surface);
++	auto* window = waylandWindow == nullptr ? nullptr : waylandWindow->window();
++	qCDebug(logPointerHold) << "Hold began with" << fingers << "fingers on" << window;
++	emit this->began(window, fingers);
++}
++
++void HoldGesture::zwp_pointer_gesture_hold_v1_end(
++    quint32 /*serial*/,
++    quint32 /*time*/,
++    qint32 cancelled
++) {
++	qCDebug(logPointerHold) << "Hold ended, cancelled:" << cancelled;
++	emit this->ended(cancelled != 0);
++}
++
++} // namespace qs::wayland::pointer_hold::impl
+diff --git a/src/wayland/pointer_hold/proto.hpp b/src/wayland/pointer_hold/proto.hpp
+new file mode 100644
+index 0000000..390b005
+--- /dev/null
++++ b/src/wayland/pointer_hold/proto.hpp
+@@ -0,0 +1,60 @@
++#pragma once
++
++#include <qlist.h>
++#include <qobject.h>
++#include <qtclasshelpermacros.h>
++#include <qtmetamacros.h>
++#include <qwayland-pointer-gestures-unstable-v1.h>
++#include <qwaylandclientextension.h>
++#include <qwindow.h>
++
++#include "wayland-pointer-gestures-unstable-v1-client-protocol.h"
++
++namespace qs::wayland::pointer_hold::impl {
++
++class HoldGesture;
++
++// pointer-gestures v3, bound on its own beside Qt's binding: Qt's wayland client uses the protocol for swipe and
++// pinch only, and binds version 1, which has no hold gesture.
++class PointerGestures
++    : public QWaylandClientExtensionTemplate<PointerGestures>
++    , public QtWayland::zwp_pointer_gestures_v1 {
++public:
++	explicit PointerGestures();
++
++	// nullptr when the compositor lacks pointer-gestures v3.
++	static PointerGestures* instance();
++
++	// The hold gestures of every seat's pointer, made on first use.
++	const QList<HoldGesture*>& holdGestures();
++
++private:
++	QList<HoldGesture*> mHoldGestures;
++};
++
++class HoldGesture
++    : public QObject
++    , public QtWayland::zwp_pointer_gesture_hold_v1 {
++	Q_OBJECT;
++
++public:
++	explicit HoldGesture(::zwp_pointer_gesture_hold_v1* gesture);
++	~HoldGesture() override;
++	Q_DISABLE_COPY_MOVE(HoldGesture);
++
++signals:
++	// window is the Qt window under the pointer, or nullptr when it isn't one of ours.
++	void began(QWindow* window, quint32 fingers);
++	void ended(bool cancelled);
++
++protected:
++	void zwp_pointer_gesture_hold_v1_begin(
++	    quint32 serial,
++	    quint32 time,
++	    ::wl_surface* surface,
++	    quint32 fingers
++	) override;
++	void zwp_pointer_gesture_hold_v1_end(quint32 serial, quint32 time, qint32 cancelled) override;
++};
++
++} // namespace qs::wayland::pointer_hold::impl
+diff --git a/src/wayland/pointer_hold/qml.cpp b/src/wayland/pointer_hold/qml.cpp
+new file mode 100644
+index 0000000..0e95bc4
+--- /dev/null
++++ b/src/wayland/pointer_hold/qml.cpp
+@@ -0,0 +1,45 @@
++#include "qml.hpp"
++
++#include <qguiapplication.h>
++#include <qobject.h>
++#include <qtypes.h>
++#include <qwindow.h>
++
++#include "proto.hpp"
++
++namespace qs::wayland::pointer_hold {
++
++PointerHold::PointerHold(QObject* parent): QObject(parent) {
++	// The type exists on every platform, so a config can use it unconditionally; only wayland has the gesture.
++	if (QGuiApplication::platformName() != "wayland") return;
++
++	auto* manager = impl::PointerGestures::instance();
++	if (manager == nullptr) return;
++	const auto& gestures = manager->holdGestures();
++	// No pointer on any seat: nothing can be held.
++	this->mAvailable = !gestures.isEmpty();
++
++	for (auto* gesture: gestures) {
++		QObject::connect(
++		    gesture,
++		    &impl::HoldGesture::began,
++		    this,
++		    [this](QWindow* window, quint32 fingers) {
++			    if (!this->mHeld) {
++				    this->mHeld = true;
++				    emit this->heldChanged();
++			    }
++			    emit this->began(window, static_cast<int>(fingers));
++		    }
++		);
++		QObject::connect(gesture, &impl::HoldGesture::ended, this, [this](bool cancelled) {
++			if (this->mHeld) {
++				this->mHeld = false;
++				emit this->heldChanged();
++			}
++			emit this->ended(cancelled);
++		});
++	}
++}
++
++} // namespace qs::wayland::pointer_hold
+diff --git a/src/wayland/pointer_hold/qml.hpp b/src/wayland/pointer_hold/qml.hpp
+new file mode 100644
+index 0000000..eac15ac
+--- /dev/null
++++ b/src/wayland/pointer_hold/qml.hpp
+@@ -0,0 +1,46 @@
++#pragma once
++
++#include <qobject.h>
++#include <qqmlintegration.h>
++#include <qtmetamacros.h>
++#include <qtypes.h>
++#include <qwindow.h>
++
++namespace qs::wayland::pointer_hold {
++
++///! Fingers resting on the touchpad
++/// Tells when fingers come to rest on the touchpad, before they move: libinput's hold gesture, which a toolkit uses
++/// to stop a kinetic scroll the moment the fingers touch again. Qt's own wayland client doesn't listen to it.
++///
++/// > [!NOTE] Requires the compositor support version 3 of the [pointer-gestures-unstable-v1] protocol.
++///
++/// [pointer-gestures-unstable-v1]: https://wayland.app/protocols/pointer-gestures-unstable-v1
++class PointerHold: public QObject {
++	Q_OBJECT;
++	QML_ELEMENT;
++	QML_SINGLETON;
++	/// If the compositor sends hold gestures and a seat has a pointer. When false no signal is emitted.
++	Q_PROPERTY(bool available READ available CONSTANT);
++	/// If fingers rest on the touchpad now: true from began until ended.
++	Q_PROPERTY(bool held READ held NOTIFY heldChanged);
++
++public:
++	explicit PointerHold(QObject* parent = nullptr);
++
++	[[nodiscard]] bool available() const { return this->mAvailable; }
++	[[nodiscard]] bool held() const { return this->mHeld; }
++
++signals:
++	/// Fingers came to rest on the touchpad while the pointer was over `window`
++	/// (null when the window isn't this process's).
++	void began(QWindow* window, int fingers);
++	/// The fingers lifted, or `cancelled` when they started moving (a scroll or a swipe) instead.
++	void ended(bool cancelled);
++	void heldChanged();
++
++private:
++	bool mAvailable = false;
++	bool mHeld = false;
++};
++
++} // namespace qs::wayland::pointer_hold

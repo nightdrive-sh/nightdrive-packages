@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            2%{?dist}
+Release:            3%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -24,6 +24,9 @@ Source:             https://git.outfoxxed.me/%{name}/%{name}/archive/v%{version}
 # Upstream 4befab5, after 0.3.2: a Hyprland workspace that changes its id keeps it in Quickshell (the same
 # workspace-address work as fae96f1). Drop with the next release.
 Patch:              quickshell-follow-workspace-id-changes.patch
+# Ours: Quickshell.Wayland's PointerHold, the touchpad's hold gesture (pointer-gestures v3), which Qt's wayland client
+# ignores. Nightdrive's apps stop a scroll's glide when the fingers land on the touchpad (Nightdrive #5645).
+Patch:              quickshell-pointer-hold.patch
 
 BuildRequires:      cmake
 BuildRequires:      cmake(Qt6Core)
@@ -105,6 +108,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Mon Dec 21 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-3
+- PointerHold in Quickshell.Wayland: the touchpad's hold gesture, so a glide stops when the fingers land
+
 * Tue Dec 15 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-2
 - Rebuild for Qt 6.11.3
 
