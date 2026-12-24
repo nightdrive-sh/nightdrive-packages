@@ -50,11 +50,13 @@ same way (`deck/sources.sh`), as COPR's builds have no network. wayvnc has neatv
 versions at the top of its spec): their 1.0 sonames would replace the ones Fedora's Weston needs. Its patch (Hyprland's
 black cursor off the output) is beside the spec, and `wayvnc/sources.sh` puts it with the sources. It leaves the COPR
 once Fedora's own wayvnc is 0.10 or later. Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
-it and a patch of ours, both beside the spec, and no crash handler (cpptrace isn't in Fedora). Ours adds
+it and two patches of ours, all beside the spec, and no crash handler (cpptrace isn't in Fedora). The first of ours adds
 `PointerHold` to `Quickshell.Wayland`, the touchpad's hold gesture, which Qt's wayland client ignores: Nightdrive's
-apps stop a scroll's glide when the fingers land on it, and without it at their first move (Nightdrive #5645). It uses Qt's private API, so it requires
+apps stop a scroll's glide when the fingers land on it, and without it at their first move (Nightdrive #5645). The second adds the
+pragma `EnableQtWebEngineQuick`, so a config can show a `WebEngineView` (Nightdrive's Maps, #5930): it loads QtWebEngine
+by name when asked for, so the package doesn't require it. Quickshell uses Qt's private API, so it requires
 the exact Qt version it was built with: a Fedora Qt update makes it uninstallable (the weekly check's broken
-dependencies) and holds Qt back until it is rebuilt here. It leaves the COPR once Fedora's own is 0.3.2 or later and Qt or Quickshell has the hold gesture.
+dependencies) and holds Qt back until it is rebuilt here. It leaves the COPR once Fedora's own is 0.3.2 or later and Qt or Quickshell has the hold gesture, and Quickshell a way to start QtWebEngine.
 Hyprland carries its patches beside the spec (`hyprland/sources.sh` puts them with the sources). Two are upstream fixes
 from after its release, which go with Hyprland 0.58: input capture's wheel ticks in value120 units (79d3046f), which Lan
 Mouse needs to scroll the right way on a Mac, and a monitor without a mode skipped in the blur refresh (1aa477bed3). Two

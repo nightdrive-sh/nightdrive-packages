@@ -1,0 +1,58 @@
+launch: a pragma for QtWebEngine, //@ pragma EnableQtWebEngineQuick
+
+A WebEngineView needs QtWebEngineQuick::initialize() before the application is made, and a program name in its
+arguments (Quickshell gives Qt none, and Chromium aborts: "Argument list is empty"). With the pragma Quickshell does
+both, and sets QS_WEBENGINE=1 for the config to know that it can. The library is loaded by name, so nothing links or
+requires qt6-qtwebengine, and a config without the pragma runs exactly as before. Nightdrive's Maps draws its map with
+MapLibre GL JS in one (Nightdrive #5930). Ours; not upstream.
+
+--- a/src/launch/launch.cpp
++++ b/src/launch/launch.cpp
+@@ -7,6 +7,7 @@
+ #include <qguiapplication.h>
+ #include <qhash.h>
+ #include <qlist.h>
++#include <qlibrary.h>
+ #include <qlogging.h>
+ #include <qnamespace.h>
+ #include <qprocess.h>
+@@ -80,6 +81,7 @@
+ 		QHash<QString, QString> defaultEnv;
+ 		QString appId = qEnvironmentVariable("QS_APP_ID");
+ 		bool dropExpensiveFonts = false;
++		bool enableWebEngine = false;
+ 		QString dataDir;
+ 		QString stateDir;
+ 		QString cacheDir;
+@@ -113,6 +115,7 @@
+ 			else if (pragma == "IgnoreSystemSettings") pragmas.desktopSettingsAware = false;
+ 			else if (pragma == "RespectSystemStyle") pragmas.useSystemStyle = true;
+ 			else if (pragma == "DropExpensiveFonts") pragmas.dropExpensiveFonts = true;
++			else if (pragma == "EnableQtWebEngineQuick") pragmas.enableWebEngine = true;
+ 			else if (pragma.startsWith("IconTheme ")) pragmas.iconTheme = pragma.sliced(10);
+ 			else if (pragma.startsWith("AppId ")) {
+ 				pragmas.appId = pragma.sliced(6).trimmed();
+@@ -282,6 +285,23 @@
+ 	QGuiApplication* app = nullptr;
+ 	auto qArgC = 0;
+ 
++	if (pragmas.enableWebEngine) {
++		// Must run before the application exists. Loaded by name, so that quickshell neither links nor needs
++		// QtWebEngine: only a config that asks for it does.
++		auto lib = QLibrary("Qt6WebEngineQuick", 6);
++		auto* init = reinterpret_cast<void (*)()>(lib.resolve("_ZN16QtWebEngineQuick10initializeEv"));
++
++		if (init) {
++			init();
++			// Chromium's command line starts from the program's name, and it aborts without one.
++			qArgC = 1;
++			// For the config: whether a WebEngineView can be made at all.
++			qputenv("QS_WEBENGINE", "1");
++		} else {
++			qWarning() << "EnableQtWebEngineQuick: QtWebEngine could not be loaded:" << lib.errorString();
++		}
++	}
++
+ 	if (pragmas.useQApplication) {
+ 		app = new QApplication(qArgC, argv);
+ 	} else {
