@@ -1,0 +1,468 @@
+core: a disk cache of compiled QML for qs: urls
+
+Qt's QML disk cache only takes file: and qrc: urls. Quickshell loads a config over qs:, which Qt treats as a network
+resource without a modification time ("Missing time stamp for source file"), so every start compiled all of the config's
+QML and JavaScript. This keeps the compiled units in ~/.cache/quickshell/qml-units and gives them to the engine through
+the hook that files compiled ahead of time by qmlcachegen use. A unit is used only for the same source text, url and Qt
+version, so an edit needs no modification time to be seen; types are still resolved on each load, as Qt does for
+qmlcachegen's. QML_DISABLE_DISK_CACHE=1 turns it off. Files not written for 30 days are removed. Files masked by //@ if,
+qml.json and handlers that use `arguments` aren't cached. Uses Qt's private compiler API (Nightdrive #5941). Ours; not upstream.
+
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 4824965..b513f8e 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -15,6 +15,7 @@ qt_add_library(quickshell-core STATIC
+ 	scan.cpp
+ 	scanenv.cpp
+ 	qsintercept.cpp
++	unitcache.cpp
+ 	incubator.cpp
+ 	lazyloader.cpp
+ 	easingcurve.cpp
+diff --git a/src/core/generation.cpp b/src/core/generation.cpp
+index ad5dca2..6c8f253 100644
+--- a/src/core/generation.cpp
++++ b/src/core/generation.cpp
+@@ -28,6 +28,7 @@
+ #include "qsintercept.hpp"
+ #include "reload.hpp"
+ #include "scan.hpp"
++#include "unitcache.hpp"
+ 
+ namespace {
+ QS_LOGGING_CATEGORY(logScene, "scene");
+@@ -42,6 +43,9 @@ EngineGeneration::EngineGeneration(const QDir& rootPath, QmlScanner scanner)
+     , interceptNetFactory(this->rootPath, this->scanner.fileIntercepts)
+     , engine(new QQmlEngine()) {
+ 	g_generations.insert(this->engine, this);
++	// The reload popup's generation has no config.
++	if (!this->scanner.scannedFiles.isEmpty())
++		QmlUnitCache::addConfig(&this->rootPath, &this->scanner.fileIntercepts);
+ 
+ 	this->engine->setOutputWarningsToStandardError(false);
+ 	QObject::connect(this->engine, &QQmlEngine::warnings, this, &EngineGeneration::onEngineWarnings);
+@@ -63,6 +67,8 @@ EngineGeneration::EngineGeneration(const QDir& rootPath, QmlScanner scanner)
+ EngineGeneration::EngineGeneration(): EngineGeneration(QDir(), QmlScanner()) {}
+ 
+ EngineGeneration::~EngineGeneration() {
++	QmlUnitCache::removeConfig(&this->scanner.fileIntercepts);
++
+ 	for (auto* extension: this->extensions.values()) {
+ 		delete extension;
+ 	}
+diff --git a/src/core/unitcache.cpp b/src/core/unitcache.cpp
+new file mode 100644
+index 0000000..9cb390f
+--- /dev/null
++++ b/src/core/unitcache.cpp
+@@ -0,0 +1,356 @@
++#include "unitcache.hpp"
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <utility>
++
++#include <private/qqmlirbuilder_p.h>
++#include <private/qqmljsast_p.h>
++#include <private/qqmljslexer_p.h>
++#include <private/qqmljsparser_p.h>
++#include <private/qqmlsignalnames_p.h>
++#include <private/qv4compileddata_p.h>
++#include <private/qv4compiler_p.h>
++#include <qbytearray.h>
++#include <qcontainerfwd.h>
++#include <qcryptographichash.h>
++#include <qdatetime.h>
++#include <qdir.h>
++#include <qfile.h>
++#include <qfileinfo.h>
++#include <qhash.h>
++#include <qlist.h>
++#include <qlogging.h>
++#include <qloggingcategory.h>
++#include <qminmax.h>
++#include <qmutex.h>
++#include <qqmlprivate.h>
++#include <qstandardpaths.h>
++#include <qstring.h>
++#include <qtemporaryfile.h>
++#include <qtypes.h>
++#include <qurl.h>
++#include <qversiontagging.h>
++
++#include "logcat.hpp"
++
++namespace {
++QS_LOGGING_CATEGORY(logUnitCache, "quickshell.unitcache", QtWarningMsg);
++
++using QV4::CompiledData::Unit;
++
++// Follows the unit in a cache file.
++struct Footer {
++	char sourceHash[16]; // NOLINT
++	quint64 unitHash;    // files are not synced when written, so a crash may leave them damaged
++};
++
++struct Config {
++	const QDir* root;
++	const QHash<QString, QString>* fileIntercepts;
++};
++
++struct Entry {
++	QByteArray sourceHash;
++	QQmlPrivate::CachedQmlUnit unit;
++};
++
++// Lookups happen on the QML loader threads as well as the main thread.
++QMutex g_mutex;                  // NOLINT
++QList<Config> g_configs;         // NOLINT
++QHash<QString, Entry*> g_loaded; // NOLINT
++
++// FNV-1a over 64 bit words. Not qHashBits, which gives different results in each process.
++quint64 hashUnit(const char* data, qsizetype size) {
++	auto hash = 0xcbf29ce484222325ull ^ static_cast<quint64>(size);
++	for (qsizetype i = 0; i < size; i += sizeof(quint64)) {
++		auto word = quint64(0);
++		memcpy(&word, data + i, qMin(size - i, static_cast<qsizetype>(sizeof(word))));
++		hash = (hash ^ word) * 0x100000001b3ull;
++		hash ^= hash >> 32;
++	}
++	return hash;
++}
++
++QByteArray hashSource(const QString& url, const QByteArray& source) {
++	auto hash = QCryptographicHash(QCryptographicHash::Md5);
++	hash.addData(QByteArrayView("1/" QT_VERSION_STR "/"));
++	hash.addData(QByteArrayView(qVersion()));
++	hash.addData(QByteArray::number(QV4_DATA_STRUCTURE_VERSION));
++	hash.addData(url.toUtf8());
++	hash.addData(QByteArrayView("\0", 1));
++	hash.addData(source);
++	return hash.result();
++}
++
++QString cachePath(const QString& path) {
++	static const auto dir = [] {
++		auto dir = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
++		dir = QDir(dir.filePath("qml-units"));
++		if (!dir.mkpath(".")) qCWarning(logUnitCache) << "Could not create" << dir.path();
++		return dir;
++	}();
++
++	auto name = QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex();
++	return dir.filePath(QString::fromLatin1(name));
++}
++
++// The returned unit lives for the rest of the process: the engine keeps pointers into it.
++const Unit* readUnit(const QString& cachePath, const QByteArray& sourceHash) {
++	auto file = QFile(cachePath);
++	if (!file.open(QFile::ReadOnly)) return nullptr;
++
++	const auto size = file.size() - static_cast<qint64>(sizeof(Footer));
++	if (size < static_cast<qint64>(sizeof(Unit))) return nullptr;
++
++	// Read rather than mapped: a mapping goes with its QFile, and these files are small.
++	auto* data = static_cast<char*>(malloc(size)); // NOLINT
++	auto footer = Footer();
++
++	if (file.read(data, size) == size
++	    && file.read(reinterpret_cast<char*>(&footer), sizeof(Footer)) == sizeof(Footer) // NOLINT
++	    && memcmp(footer.sourceHash, sourceHash.constData(), sizeof(footer.sourceHash)) == 0
++	    && footer.unitHash == hashUnit(data, size))
++	{
++		auto* unit = reinterpret_cast<const Unit*>(data); // NOLINT
++		if (unit->unitSize == size && unit->version == QV4_DATA_STRUCTURE_VERSION
++		    && memcmp(unit->magic, QV4::CompiledData::magic_str, sizeof(unit->magic)) == 0)
++		{
++			return unit;
++		}
++	}
++
++	free(data); // NOLINT
++	return nullptr;
++}
++
++// Files of configs that are gone are never read again. Ones still in use are written again.
++void pruneCache(const QDir& dir) {
++	const auto oldest = QDateTime::currentDateTimeUtc().addDays(-30);
++	for (const auto& info: dir.entryInfoList(QDir::Files)) {
++		if (info.lastModified() < oldest) QFile::remove(info.filePath());
++	}
++}
++
++void writeUnit(const QString& cachePath, const QByteArray& sourceHash, const Unit* unit) {
++	static const auto pruned = [&] {
++		pruneCache(QFileInfo(cachePath).dir());
++		return true;
++	}();
++	Q_UNUSED(pruned);
++
++	const auto* data = reinterpret_cast<const char*>(unit); // NOLINT
++	const auto size = static_cast<qint64>(unit->unitSize);
++
++	auto footer = Footer();
++	memcpy(footer.sourceHash, sourceHash.constData(), sizeof(footer.sourceHash));
++	footer.unitHash = hashUnit(data, size);
++
++	// Written beside the old file and renamed, as another instance may be reading it. Not QSaveFile,
++	// which syncs every file to disk.
++	auto file = QTemporaryFile(cachePath % ".XXXXXX");
++	if (!file.open() || file.write(data, size) != size
++	    || file.write(reinterpret_cast<const char*>(&footer), sizeof(Footer)) != sizeof(Footer) // NOLINT
++	    || !file.flush() || std::rename(qPrintable(file.fileName()), qPrintable(cachePath)) != 0)
++	{
++		qCDebug(logUnitCache) << "Could not write" << cachePath << file.errorString();
++		return;
++	}
++
++	file.setAutoRemove(false);
++}
++
++// A copy which lives for the rest of the process, marked as such.
++const Unit* persistUnit(const Unit* unit, quint32 flags) {
++	auto* data = malloc(unit->unitSize); // NOLINT
++	memcpy(data, unit, unit->unitSize);
++	auto* copy = static_cast<Unit*>(data);
++	copy->flags = copy->flags | Unit::StaticData | flags;
++	return copy;
++}
++
++// ListElement reads script bindings as text, which has to be stored in the unit. Matched by name
++// alone, as several modules export it. The text is unused in other types.
++void annotateListElements(QmlIR::Document& document) {
++	for (auto* object: std::as_const(document.objects)) {
++		auto type = document.stringAt(static_cast<int>(object->inheritedTypeNameIndex));
++		if (type != "ListElement" && !type.endsWith(".ListElement")) continue;
++
++		for (auto* binding = object->firstBinding(); binding; binding = binding->next) {
++			if (binding->type() != QV4::CompiledData::Binding::Type_Script) continue;
++			binding->stringIndex = document.registerString(
++			    object->bindingAsString(&document, binding->value.compiledScriptIndex)
++			);
++		}
++	}
++}
++
++// `arguments` in a signal handler can't be compiled without knowing the signal's parameters.
++bool usesArgumentsInHandlers(const QmlIR::Document& document) {
++	for (const auto* object: std::as_const(document.objects)) {
++		for (auto binding = object->bindingsBegin(); binding != object->bindingsEnd(); ++binding) {
++			if (binding->type() != QV4::CompiledData::Binding::Type_Script) continue;
++
++			auto name = document.stringAt(static_cast<int>(binding->propertyNameIndex));
++			if (!QQmlSignalNames::isHandlerName(name)) continue;
++
++			auto index = object->runtimeFunctionIndices.at(binding->value.compiledScriptIndex);
++			const auto* function = document.jsModule.functions.value(index);
++
++			if (function
++			    && function->usesArgumentsObject == QV4::Compiler::Context::UsesArgumentsObject::Used)
++			{
++				return true;
++			}
++		}
++	}
++
++	return false;
++}
++
++// Both compile functions do what qmlcachegen does without generating C++ (qtdeclarative,
++// qqmljscompiler.cpp). Files with errors return null, and the engine then reports the errors.
++
++const Unit* compileQml(const QString& url, const QString& source) {
++	auto document = QmlIR::Document(url, url, false);
++	auto builder = QmlIR::IRBuilder();
++	if (!builder.generateFromQml(source, url, &document)) return nullptr;
++
++	annotateListElements(document);
++
++	auto codegen = QmlIR::JSCodeGen(&document);
++	for (auto* object: std::as_const(document.objects)) {
++		if (object->functionsAndExpressions->count == 0 && object->bindingCount() == 0) continue;
++		if (!codegen.generateRuntimeFunctions(object)) return nullptr;
++	}
++
++	if (usesArgumentsInHandlers(document)) return nullptr;
++
++	document.javaScriptCompilationUnit = codegen.generateCompilationUnit(false);
++	QmlIR::QmlUnitGenerator().generate(document);
++
++	return persistUnit(
++	    document.javaScriptCompilationUnit->unitData(),
++	    Unit::PendingTypeCompilation
++	);
++}
++
++const Unit* compileJs(const QString& url, const QString& source) {
++	auto document = QmlIR::Document(url, url, false);
++	auto directives = QmlIR::ScriptDirectivesCollector(&document);
++	document.jsParserEngine.setDirectives(&directives);
++
++	auto lexer = QQmlJS::Lexer(&document.jsParserEngine);
++	lexer.setCode(source, 1, false);
++	auto parser = QQmlJS::Parser(&document.jsParserEngine);
++	if (!parser.parseProgram()) return nullptr;
++
++	auto* program = QQmlJS::AST::cast<QQmlJS::AST::Program*>(parser.rootNode());
++	if (!program) return nullptr;
++
++	auto codegen = QmlIR::JSCodeGen(&document);
++	codegen.generateFromProgram(
++	    source,
++	    program,
++	    &document.jsModule,
++	    QV4::Compiler::ContextType::ScriptImportedByQML
++	);
++	if (codegen.hasError()) return nullptr;
++
++	document.javaScriptCompilationUnit = codegen.generateCompilationUnit(false);
++	QmlIR::QmlUnitGenerator().generate(document);
++
++	return persistUnit(document.javaScriptCompilationUnit->unitData(), 0);
++}
++
++// The file a url loads, or empty if it isn't one we can cache.
++QString resolvePath(const QUrl& url) {
++	if (url.scheme() != "qs" || url.hasFragment() || url.hasQuery()) return QString();
++
++	auto path = url.path();
++	if (!path.startsWith("@/qs/")) return QString();
++	if (!path.endsWith(".qml") && !path.endsWith(".js")) return QString();
++
++	auto relativePath = path.sliced(5);
++	auto resolved = QString();
++
++	// The url doesn't tell which engine it is loaded for, and there are two during a reload.
++	for (const auto& config: std::as_const(g_configs)) {
++		path = config.root->filePath(relativePath);
++		if (!resolved.isEmpty() && path != resolved) return QString();
++		if (config.fileIntercepts->contains(path)) return QString();
++		resolved = path;
++	}
++
++	return resolved;
++}
++
++const QQmlPrivate::CachedQmlUnit* lookupUnit(const QUrl& url) {
++	if (url.scheme() != "qs") return nullptr;
++
++	auto lock = QMutexLocker(&g_mutex);
++
++	auto path = resolvePath(url);
++	if (path.isEmpty()) return nullptr;
++
++	auto file = QFile(path);
++	if (!file.open(QFile::ReadOnly)) return nullptr;
++	auto source = file.readAll();
++
++	auto urlString = url.toString();
++	auto sourceHash = hashSource(urlString, source);
++
++	auto* entry = g_loaded.value(path);
++	if (entry && entry->sourceHash == sourceHash) return &entry->unit;
++
++	auto cache = cachePath(path);
++	const auto* unit = readUnit(cache, sourceHash);
++
++	if (unit) {
++		qCDebug(logUnitCache) << "Loaded" << urlString << "from" << cache;
++	} else {
++		auto text = QString::fromUtf8(source);
++		unit = path.endsWith(".js") ? compileJs(urlString, text) : compileQml(urlString, text);
++
++		if (!unit) {
++			qCDebug(logUnitCache) << "Not caching" << urlString;
++			return nullptr;
++		}
++
++		qCDebug(logUnitCache) << "Compiled" << urlString << "to" << cache;
++		writeUnit(cache, sourceHash, unit);
++	}
++
++	// A replaced entry is leaked on purpose: objects made from it may still be alive.
++	entry = new Entry {
++	    .sourceHash = sourceHash,
++	    .unit = {.qmlData = unit, .aotCompiledFunctions = nullptr, .unused2 = nullptr},
++	};
++	g_loaded.insert(path, entry);
++	return &entry->unit;
++}
++
++} // namespace
++
++void QmlUnitCache::addConfig(
++    const QDir* configRoot,
++    const QHash<QString, QString>* fileIntercepts
++) {
++	static const auto registered = [] {
++		auto hook = QQmlPrivate::RegisterQmlUnitCacheHook {
++		    .structVersion = 0,
++		    .lookupCachedQmlUnit = &lookupUnit,
++		};
++		QQmlPrivate::qmlregister(QQmlPrivate::QmlUnitCacheHookRegistration, &hook);
++		return true;
++	}();
++	Q_UNUSED(registered);
++
++	auto lock = QMutexLocker(&g_mutex);
++	g_configs.append({.root = configRoot, .fileIntercepts = fileIntercepts});
++}
++
++void QmlUnitCache::removeConfig(const QHash<QString, QString>* fileIntercepts) {
++	auto lock = QMutexLocker(&g_mutex);
++	g_configs.removeIf([&](const Config& config) { return config.fileIntercepts == fileIntercepts; });
++}
+diff --git a/src/core/unitcache.hpp b/src/core/unitcache.hpp
+new file mode 100644
+index 0000000..f863a68
+--- /dev/null
++++ b/src/core/unitcache.hpp
+@@ -0,0 +1,25 @@
++#pragma once
++
++#include <qdir.h>
++#include <qhash.h>
++#include <qstring.h>
++
++///! Disk cache of compiled QML and JS for files loaded over qs: urls.
++/// QML's own cache only handles file: and qrc: urls. A qs: url is loaded like a network resource,
++/// which has no modification time, so the engine compiles every file of a config on every launch
++/// ("Missing time stamp for source file").
++///
++/// This provides the units through the lookup hook qmlcachegen's output uses, so the engine loads
++/// them like files compiled ahead of time: parsing and bytecode generation are skipped, while types
++/// are still resolved on each load. Units therefore only depend on their own source, and are
++/// matched by its hash instead of its modification time.
++///
++/// Follows QML_DISABLE_DISK_CACHE and QML_DISK_CACHE (the "aot" options), and is off while a QML
++/// debugger is attached.
++class QmlUnitCache {
++public:
++	/// Serve files under configRoot, except those in fileIntercepts, whose loaded content isn't the
++	/// file's. Both must outlive the matching removeConfig call.
++	static void addConfig(const QDir* configRoot, const QHash<QString, QString>* fileIntercepts);
++	static void removeConfig(const QHash<QString, QString>* fileIntercepts);
++};
+diff --git a/src/launch/launch.cpp b/src/launch/launch.cpp
+index b70579b..be45c0e 100644
+--- a/src/launch/launch.cpp
++++ b/src/launch/launch.cpp
+@@ -233,17 +233,6 @@ int launch(const LaunchArgs& args, char** argv) {
+ 		}
+ 	}
+ 
+-	// The qml engine currently refuses to cache non file (qsintercept) paths.
+-
+-	// if (auto* cacheDir = QsPaths::instance()->cacheDir()) {
+-	// 	auto qmlCacheDir = cacheDir->filePath("qml-engine-cache");
+-	// 	qputenv("QML_DISK_CACHE_PATH", qmlCacheDir.toLocal8Bit());
+-	//
+-	// 	if (!qEnvironmentVariableIsSet("QML_DISK_CACHE")) {
+-	// 		qputenv("QML_DISK_CACHE", "aot,qmlc");
+-	// 	}
+-	// }
+-
+ 	// While the simple animation driver can lead to better animations in some cases,
+ 	// it also can cause excessive repainting at excessively high framerates which can
+ 	// lead to noticeable amounts of gpu usage, including overheating on some systems.

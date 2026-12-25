@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            4%{?dist}
+Release:            5%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -30,6 +30,9 @@ Patch:              quickshell-pointer-hold.patch
 # Ours: the pragma EnableQtWebEngineQuick, for a WebEngineView in a config (Nightdrive's Maps, #5930). Loaded by name
 # at run time, so qt6-qtwebengine is no dependency here.
 Patch:              quickshell-webengine-pragma.patch
+# Ours: a disk cache of the compiled QML, which Qt keeps only for file: urls and not for Quickshell's qs: ones, so every
+# start compiled the whole config (Nightdrive #5941). After a Qt update run test-unit-cache/run.sh with the new build.
+Patch:              quickshell-qml-unit-cache.patch
 
 BuildRequires:      cmake
 BuildRequires:      cmake(Qt6Core)
@@ -111,6 +114,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Fri Dec 25 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-5
+- A disk cache of the compiled QML: a warm start no longer compiles the whole config
+
 * Fri Dec 25 2026 Nightdrive - 0.3.2-4
 - The pragma EnableQtWebEngineQuick: a config can show a WebEngineView (Nightdrive's Maps)
 
