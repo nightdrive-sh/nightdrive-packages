@@ -82,7 +82,8 @@ It can be used alongside a Wayland compositor to build
 a complete desktop environment.
 
 %prep
-%autosetup -p1 -n %{name}
+# The forge names the archive's folder after the commit since 25.12.2026
+%autosetup -p1 -n %{name}-%(c=%{commit}; echo ${c:0:12})
 
 %conf
 %cmake  -GNinja \
