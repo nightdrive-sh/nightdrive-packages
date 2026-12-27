@@ -90,7 +90,7 @@ Provides:       hyprland-uwsm = %{version}-%{release}
 Obsoletes:      hyprland-uwsm < %{version}-%{release}
 %if 0%{?fedora} >= 45
 # An upgrade from Fedora 44: our lua5.5 there and Fedora 45's lua-libs both have liblua-5.5.so, and dnf stopped at it
-Obsoletes:      lua5.5 < 5.5.2
+Obsoletes:      lua5.5 < 5.6
 %endif
 # Quickshell before 0.3.2 (Fedora 44's 0.2.1 snapshot) crashes on 0.57's special workspaces, which have an address and no
 # id there: Nightdrive's bar and lock run on it. Nightdrive's stable setup takes only the Hyprland stack from this COPR,

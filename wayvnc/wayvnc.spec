@@ -23,9 +23,13 @@ Source1:        https://github.com/any1/aml/archive/v%{aml_version}/aml-%{aml_ve
 Source2:        https://github.com/any1/neatvnc/archive/v%{nvnc_version}/neatvnc-%{nvnc_version}.tar.gz
 # Hyprland 0.56 sends an opaque black cursor while the pointer is off the output: clients drew a black square (#1818)
 Patch0:         wayvnc-uniform-cursor.patch
-# Upstream neatvnc 5b190f0fd9 (after 1.0.4): nettle 4, which Fedora 45 has. It needs 4, so Fedora 44's 3.10 goes without.
-# For the subproject, so not one of %%autosetup's. Drop it with a neatvnc that has it, once Fedora 44 isn't built for.
+# Upstream neatvnc's three commits (after 1.0.4) for nettle 4, which Fedora 45 has: 5b190f0fd9, f97805deaa and 8e0d226064.
+# With only the first it builds, but its hashes call nettle with an argument too many, through a cast, and it crashes at
+# the first RSA-AES or Apple login. They need nettle 4, so Fedora 44's 3.10 goes without.
+# For the subproject, so not among %%autosetup's. Drop them with a neatvnc that has them, once Fedora 44 isn't built for.
 Patch100:       neatvnc-nettle4.patch
+Patch101:       neatvnc-nettle4-digest.patch
+Patch102:       neatvnc-nettle4-ws.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
@@ -71,6 +75,8 @@ tar -xzf %{SOURCE1} -C subprojects/aml --strip-components=1
 tar -xzf %{SOURCE2} -C subprojects/neatvnc --strip-components=1
 %if 0%{?fedora} >= 45
 %patch -P 100 -p1 -d subprojects/neatvnc
+%patch -P 101 -p1 -d subprojects/neatvnc
+%patch -P 102 -p1 -d subprojects/neatvnc
 %endif
 cp -p subprojects/aml/COPYING COPYING.aml
 cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
@@ -98,7 +104,7 @@ cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
 
 %changelog
 * Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.10.2-4
-- On Fedora 45: neatvnc builds with nettle 4 (upstream 5b190f0fd9)
+- On Fedora 45: neatvnc with nettle 4 (upstream 5b190f0fd9, f97805deaa and 8e0d226064)
 
 * Mon Nov 02 2026 Jari Lehtinen <jari@feature.fi> - 0.10.2-3
 - neatvnc 1.0.4: validates the pixel format a client asks for, falls back when a Tight JPEG doesn't fit its tile
