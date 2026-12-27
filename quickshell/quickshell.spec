@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            5%{?dist}
+Release:            6%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -33,6 +33,9 @@ Patch:              quickshell-webengine-pragma.patch
 # Ours: a disk cache of the compiled QML, which Qt keeps only for file: urls and not for Quickshell's qs: ones, so every
 # start compiled the whole config (Nightdrive #5941). After a Qt update run test-unit-cache/run.sh with the new build.
 Patch:              quickshell-qml-unit-cache.patch
+# Ours: the config is destroyed before the application, whose end closes the wayland connection. A `qs kill` while the
+# reload popup showed crashed the shell on its way out (Nightdrive #5969, upstream's issue 950).
+Patch:              quickshell-exit-order.patch
 
 BuildRequires:      cmake
 BuildRequires:      cmake(Qt6Core)
@@ -115,6 +118,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-6
+- The config is destroyed before the application: a qs kill while the reload popup shows no longer crashes
+
 * Fri Dec 25 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-5
 - A disk cache of the compiled QML: a warm start no longer compiles the whole config
 

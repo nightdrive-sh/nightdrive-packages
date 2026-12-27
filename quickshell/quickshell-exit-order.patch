@@ -1,0 +1,30 @@
+launch: destroy the config before the application
+
+launch() deleted the QGuiApplication, and with it the wayland connection, before the RootWrapper on its stack. The
+generation is normally gone by then, as `qs kill` destroys it before it ends the event loop. But the reload popup is a
+generation of its own: while it shows, currentGeneration() has two to choose from and returns none, and IpcKillCommand
+only exits the loop. ~RootWrapper then destroyed the config with no application and no connection, and the first object
+to need either crashed: a GlobalShortcut's proxy in wl_map_insert_at, a list's delegate in QQmlDelegateModelItem. The
+config now goes first (Nightdrive #5969). Upstream's issue 950, open in 0.3.2 and master (27.12.2026); drop when fixed
+there.
+
+diff --git a/src/launch/launch.cpp b/src/launch/launch.cpp
+--- a/src/launch/launch.cpp
++++ b/src/launch/launch.cpp
+@@ -326,12 +326,15 @@
+ 	qs::ipc::IpcServer::start();
+ 	QsPaths::instance()->createLock();
+ 
+-	auto root = RootWrapper(args.configPath, shellId);
++	auto* root = new RootWrapper(args.configPath, shellId);
+ 	QGuiApplication::setQuitOnLastWindowClosed(false);
+ 
+ 	exitDaemon(0);
+ 
+ 	auto code = QGuiApplication::exec();
++	// Before the application, whose end closes the wayland connection: a generation still alive here (an exit during a
++	// reload) destroys its wayland objects.
++	delete root;
+ 	delete app;
+ 	return code;
+ }

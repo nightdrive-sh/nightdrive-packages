@@ -50,7 +50,7 @@ same way (`deck/sources.sh`), as COPR's builds have no network. wayvnc has neatv
 versions at the top of its spec): their 1.0 sonames would replace the ones Fedora's Weston needs. Its patch (Hyprland's
 black cursor off the output) is beside the spec, and `wayvnc/sources.sh` puts it with the sources. It leaves the COPR
 once Fedora's own wayvnc is 0.10 or later. Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
-it and three patches of ours, all beside the spec, and no crash handler (cpptrace isn't in Fedora). The first of ours adds
+it and four patches of ours, all beside the spec, and no crash handler (cpptrace isn't in Fedora). The first of ours adds
 `PointerHold` to `Quickshell.Wayland`, the touchpad's hold gesture, which Qt's wayland client ignores: Nightdrive's
 apps stop a scroll's glide when the fingers land on it, and without it at their first move (Nightdrive #5645). The second adds the
 pragma `EnableQtWebEngineQuick`, so a config can show a `WebEngineView` (Nightdrive's Maps, #5930): it loads QtWebEngine
@@ -58,7 +58,8 @@ by name when asked for, so the package doesn't require it. The third keeps the c
 (`~/.cache/quickshell/qml-units`), which Qt does only for `file:` addresses and not for Quickshell's `qs:` ones, so a
 warm start no longer compiles the whole config (Nightdrive #5941). It imitates Qt's own `qmlcachegen` with its private
 compiler API: with each new Qt version run `quickshell/test-unit-cache/run.sh QS` on the new build, which compares a config's
-output with and without the cache. Quickshell uses Qt's private API, so it requires
+output with and without the cache. The fourth ends the config before the application: a `qs kill`
+while the reload popup showed crashed on its way out (Nightdrive #5969, upstream's issue 950). Quickshell uses Qt's private API, so it requires
 the exact Qt version it was built with: a Fedora Qt update makes it uninstallable (the weekly check's broken
 dependencies) and holds Qt back until it is rebuilt here. It leaves the COPR once Fedora's own is 0.3.2 or later and Qt or Quickshell has the hold gesture, and Quickshell a way to start QtWebEngine and a QML cache.
 Hyprland carries its patches beside the spec (`hyprland/sources.sh` puts them with the sources). Two are upstream fixes
