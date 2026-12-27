@@ -383,7 +383,7 @@ index 0000000..9cb390f
 +	// A replaced entry is leaked on purpose: objects made from it may still be alive.
 +	entry = new Entry {
 +	    .sourceHash = sourceHash,
-+	    .unit = {.qmlData = unit, .aotCompiledFunctions = nullptr, .unused2 = nullptr},
++	    .unit = {.qmlData = unit, .aotCompiledFunctions = nullptr},
 +	};
 +	g_loaded.insert(path, entry);
 +	return &entry->unit;

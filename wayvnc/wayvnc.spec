@@ -12,7 +12,7 @@
 
 Name:           wayvnc
 Version:        0.10.2
-Release:        3%{?dist}
+Release:        4%{?dist}
 Summary:        A VNC server for wlroots based Wayland compositors
 
 # wayvnc and aml are ISC; neatvnc is ISC, with a few BSD-2-Clause and BSD-3-Clause files
@@ -23,6 +23,9 @@ Source1:        https://github.com/any1/aml/archive/v%{aml_version}/aml-%{aml_ve
 Source2:        https://github.com/any1/neatvnc/archive/v%{nvnc_version}/neatvnc-%{nvnc_version}.tar.gz
 # Hyprland 0.56 sends an opaque black cursor while the pointer is off the output: clients drew a black square (#1818)
 Patch0:         wayvnc-uniform-cursor.patch
+# Upstream neatvnc 5b190f0fd9 (after 1.0.4): nettle 4, which Fedora 45 has. It needs 4, so Fedora 44's 3.10 goes without.
+# For the subproject, so not one of %%autosetup's. Drop it with a neatvnc that has it, once Fedora 44 isn't built for.
+Patch100:       neatvnc-nettle4.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
@@ -59,12 +62,16 @@ physical display attached.
 This build has neatvnc %{nvnc_version} and aml %{aml_version} built in.
 
 %prep
-%autosetup -p1
+%autosetup -N
+%autopatch -p1 -M 99
 # wayvnc's meson.build takes subprojects/aml and subprojects/neatvnc over the system's when they are there (neatvnc
 # finds the same aml); the top folder only, as meson flattens nested subprojects
 mkdir -p subprojects/aml subprojects/neatvnc
 tar -xzf %{SOURCE1} -C subprojects/aml --strip-components=1
 tar -xzf %{SOURCE2} -C subprojects/neatvnc --strip-components=1
+%if 0%{?fedora} >= 45
+%patch -P 100 -p1 -d subprojects/neatvnc
+%endif
 cp -p subprojects/aml/COPYING COPYING.aml
 cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
 
@@ -90,6 +97,9 @@ cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
 %{_mandir}/man1/%{name}ctl.1.*
 
 %changelog
+* Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.10.2-4
+- On Fedora 45: neatvnc builds with nettle 4 (upstream 5b190f0fd9)
+
 * Mon Nov 02 2026 Jari Lehtinen <jari@feature.fi> - 0.10.2-3
 - neatvnc 1.0.4: validates the pixel format a client asks for, falls back when a Tight JPEG doesn't fit its tile
   buffer, and bounds-checks websocket HTTP headers (a stack overflow)

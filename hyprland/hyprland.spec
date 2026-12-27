@@ -1,4 +1,4 @@
-# Hyprland compositor, ArcOS's desktop. Not packaged in Fedora 44.
+# Hyprland compositor, ArcOS's desktop. Not packaged in Fedora 44 or 45.
 
 # Commit of the v%%{version} tag; Hyprland embeds it in `hyprctl version`.
 %global commit 11cbc6c577b84ffb1edf4df3fc5b6128c3ae6947
@@ -8,7 +8,7 @@
 
 Name:           hyprland
 Version:        0.57.2
-Release:        6%{?dist}
+Release:        7%{?dist}
 Summary:        Dynamic tiling Wayland compositor
 
 # Hyprland: BSD-3-Clause; bundled glaze (header-only, used by hyprpm/start-hyprland): MIT
@@ -36,7 +36,12 @@ BuildRequires:  gcc-c++
 BuildRequires:  glslang-devel
 BuildRequires:  hyprwayland-scanner-devel >= 0.3.10
 BuildRequires:  hyprwire-devel
+# Fedora 45's own Lua is 5.5; our lua5.5 has the same liblua-5.5.so, so it isn't built there (build-order.txt)
+%if 0%{?fedora} >= 45
+BuildRequires:  lua-devel >= 5.5
+%else
 BuildRequires:  lua5.5-devel
+%endif
 BuildRequires:  udis86-devel >= 1.7.2
 # 0.57.1's max_bpc backport uses aquamarine 0.16's API, though CMakeLists.txt still asks for 0.15.0
 BuildRequires:  pkgconfig(aquamarine) >= 0.16.0
@@ -83,6 +88,10 @@ Provides:       bundled(glaze) = %{glaze_version}
 # hyprland-uwsm.desktop was a subpackage of its own up to 0.56.2-1 (arcos): this package has it now
 Provides:       hyprland-uwsm = %{version}-%{release}
 Obsoletes:      hyprland-uwsm < %{version}-%{release}
+%if 0%{?fedora} >= 45
+# An upgrade from Fedora 44: our lua5.5 there and Fedora 45's lua-libs both have liblua-5.5.so, and dnf stopped at it
+Obsoletes:      lua5.5 < 5.5.2
+%endif
 # Quickshell before 0.3.2 (Fedora 44's 0.2.1 snapshot) crashes on 0.57's special workspaces, which have an address and no
 # id there: Nightdrive's bar and lock run on it. Nightdrive's stable setup takes only the Hyprland stack from this COPR,
 # not its quickshell, so dnf keeps such a machine on 0.56.2 instead of breaking its desktop.
@@ -149,6 +158,9 @@ rm -rf %{buildroot}%{_includedir}/glaze %{buildroot}%{_datadir}/glaze %{buildroo
 %{_datadir}/pkgconfig/hyprland.pc
 
 %changelog
+* Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.57.2-7
+- On Fedora 45: built with Fedora's own Lua 5.5, which takes our lua5.5's place in an upgrade
+
 * Wed Dec 16 2026 Jari Lehtinen <jari@feature.fi> - 0.57.2-6
 - Keep input capture's keyboard emulating when a keymap update re-creates it mid-capture (keys after a
   Bluetooth keyboard woke up never reached Lan Mouse, and a held Cmd stayed down on the Mac)

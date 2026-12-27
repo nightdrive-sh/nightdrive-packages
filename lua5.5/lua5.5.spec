@@ -1,6 +1,7 @@
 # Hyprland 0.55+ is configured in Lua 5.5; Fedora 44 only has Lua 5.4. This package installs
 # 5.5 alongside it (versioned library, headers and pkg-config name), so nothing in Fedora
 # that uses the system Lua is affected.
+# Fedora 45's own Lua is 5.5, with the same liblua-5.5.so: this package isn't built there (build-order.txt).
 
 %global major_minor 5.5
 

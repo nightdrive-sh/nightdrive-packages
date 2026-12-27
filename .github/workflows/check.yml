@@ -30,13 +30,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        fedora: [44, 45]
+        arch: [x86_64, aarch64]
         include:
           - arch: x86_64
             runner: ubuntu-24.04
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: registry.fedoraproject.org/fedora:44
+    container: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
     steps:
       - name: Tools
         run: dnf -y -q install dnf5-plugins gh git
@@ -57,4 +59,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          tools/report-issue.sh "Broken dependencies (${{ matrix.arch }})" report.md "Packages in the COPR that can't be installed on Fedora 44 ${{ matrix.arch }}: a library they were built against has changed. Rebuild them in build order (copr-cli build-package nightdrive --name NAME)."
+          tools/report-issue.sh "Broken dependencies (Fedora ${{ matrix.fedora }}, ${{ matrix.arch }})" report.md "Packages in the COPR that can't be installed on Fedora ${{ matrix.fedora }} ${{ matrix.arch }}: a library they were built against has changed. Rebuild them in build order (copr-cli build-package nightdrive --name NAME)."

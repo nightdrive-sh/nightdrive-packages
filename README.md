@@ -5,7 +5,7 @@ built for **aarch64** (Apple Silicon with Asahi Linux) and **x86_64** in the COP
 [@nightdrive/nightdrive](https://copr.fedorainfracloud.org/coprs/g/nightdrive/nightdrive/), owned by the Fedora
 Accounts group `nightdrive` (until 21.10.2026 the personal project `jarilehtinen/nightdrive`).
 
-Fedora 44 doesn't ship Hyprland, and its Hyprland libraries are too old for Hyprland 0.56 and later. Nightdrive used the
+For Fedora 44 and 45. Neither ships Hyprland, and their Hyprland libraries are too old for Hyprland 0.56 and later. Nightdrive used the
 `arcaneon/arcos` COPR until its aarch64 builds fell behind; this repo keeps both architectures building.
 
 ## Use
@@ -24,7 +24,7 @@ Nightdrive's `install.sh` does this itself, with `includepkgs` limiting the repo
 | hyprutils | 0.14.3 | Shared utility library |
 | hyprwayland-scanner | 0.4.6 | Wayland protocol code generator (build tool) |
 | hyprland-protocols | 0.8.0 | Hyprland's Wayland protocol extensions |
-| lua5.5 | 5.5.1 | Lua 5.5, for Hyprland's Lua config (Fedora has 5.4) |
+| lua5.5 | 5.5.1 | Lua 5.5, for Hyprland's Lua config: only for Fedora 44, which has 5.4 (45 has 5.5) |
 | uwsm | 0.27.1 | Universal Wayland Session Manager |
 | hyprlang | 0.6.8 | Hyprland's config language |
 | hyprwire | 0.3.1 | Hyprland's IPC wire protocol |
@@ -40,8 +40,8 @@ Nightdrive's `install.sh` does this itself, with `includepkgs` limiting the repo
 | hyprland-guiutils | 0.2.2 | Hyprland's dialogs (hyprland-dialog, update screen) |
 | ghostty | 1.3.1 | Terminal (Install › Software › Terminals): not in Fedora or on Flathub |
 | deck | 0.1.1 | Nightdrive's Spotify player (the Deck app), so it isn't compiled on every machine |
-| wayvnc | 0.10.2 | VNC server for Nightdrive's VNC Display plugin: Fedora 44 has 0.9.1, which crashes on Hyprland |
-| quickshell | 0.3.2 | The toolkit Nightdrive's bar, menus and apps run on: Fedora 44's 0.2.1 snapshot crashes on Hyprland 0.57 |
+| wayvnc | 0.10.2 | VNC server for Nightdrive's VNC Display plugin: Fedora 44 and 45 have 0.9.1, which crashes on Hyprland |
+| quickshell | 0.3.2 | The toolkit Nightdrive's bar, menus and apps run on: Fedora's 0.2.1 snapshot crashes on Hyprland 0.57 |
 
 Each lives in its own folder as `<name>/<name>.spec`. The sources are downloaded from the spec's `Source` URLs, so the
 repo holds only specs. Ghostty's Zig dependencies can't be: `ghostty/sources.sh` fetches them when the SRPM is made, and
@@ -49,7 +49,7 @@ the build uses Zig's own release of the version Ghostty needs (Fedora's is newer
 same way (`deck/sources.sh`), as COPR's builds have no network. wayvnc has neatvnc and aml built in (meson subprojects, static,
 versions at the top of its spec): their 1.0 sonames would replace the ones Fedora's Weston needs. Its patch (Hyprland's
 black cursor off the output) is beside the spec, and `wayvnc/sources.sh` puts it with the sources. It leaves the COPR
-once Fedora's own wayvnc is 0.10 or later. Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
+once Fedora's own wayvnc is 0.10 or later. On Fedora 45 neatvnc gets upstream's patch for nettle 4 (`neatvnc-nettle4.patch`). Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
 it and four patches of ours, all beside the spec, and no crash handler (cpptrace isn't in Fedora). The first of ours adds
 `PointerHold` to `Quickshell.Wayland`, the touchpad's hold gesture, which Qt's wayland client ignores: Nightdrive's
 apps stop a scroll's glide when the fingers land on it, and without it at their first move (Nightdrive #5645). The second adds the
@@ -88,10 +88,12 @@ Settings › Webhooks, content type `application/json`).
 Setting the COPR up (once; a member of the `nightdrive` group):
 
 ```sh
-copr-cli create @nightdrive/nightdrive --chroot fedora-44-aarch64 --chroot fedora-44-x86_64
+copr-cli create @nightdrive/nightdrive --chroot fedora-44-aarch64 --chroot fedora-44-x86_64 \
+  --chroot fedora-45-aarch64 --chroot fedora-45-x86_64
 for p in $(grep -vE '^\s*(#|$)' build-order.txt); do
+  skip=(); [[ $p != *'<45' ]] || skip=(--chroot-denylist 'fedora-45-*'); p=${p%<*}   # lua5.5: Fedora 45 has its own
   copr-cli add-package-scm @nightdrive/nightdrive --name "$p" --clone-url https://github.com/nightdrive-sh/nightdrive-packages \
-    --subdir "$p" --spec "$p.spec" --method make_srpm --webhook-rebuild on
+    --subdir "$p" --spec "$p.spec" --method make_srpm --webhook-rebuild on "${skip[@]}"
 done
 ```
 
@@ -103,7 +105,7 @@ each of these until the next run finds nothing:
 - **Upstream updates:** releases newer than the specs (`tools/check-versions.py`; Quickshell's tags from its Forgejo), and of the libraries built into a
   package (its `Provides: bundled(…)`: neatvnc and aml in wayvnc, glaze in Hyprland) within their major version.
 - **Broken dependencies (aarch64 / x86_64):** packages in the COPR that can't be installed on Fedora any more
-  (`dnf repoclosure`), usually a Fedora library update that changed its soname. They need a rebuild.
+  (`dnf repoclosure`, on each Fedora), usually a Fedora library update that changed its soname. They need a rebuild.
 
 Nothing is rebuilt by the workflow itself.
 
@@ -114,6 +116,6 @@ Nothing is rebuilt by the workflow itself.
    them first against a source of their own: the SHA512 in Fedora's `sources` file (`src.fedoraproject.org/rpms/<name>`),
    as `sha512sum` gives it for the same download, the `sha256sums` in Arch Linux's PKGBUILD for the same URL
    (`gitlab.archlinux.org/archlinux/packaging/packages/<name>`), or upstream's own signature or checksums.
-2. `./test-build.sh <name>` builds it in a Fedora container (Podman) against the RPMs of an earlier full
-   `./test-build.sh` in `out/`. A library update needs its dependants rebuilt too: run them all.
+2. `./test-build.sh <name>` builds it in Fedora 44 and 45 containers (Podman) against the RPMs of an
+   earlier full `./test-build.sh` in `out/` (`FEDORA=45` only one, `JOBS=6` at most so many cores). A library update needs its dependants rebuilt too: run them all.
 3. Push. COPR builds the package; when a library's soname changes, rebuild its dependants there in build order.

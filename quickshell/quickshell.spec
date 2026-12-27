@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            6%{?dist}
+Release:            7%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -118,6 +118,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-7
+- The QML cache's patch builds with Qt 6.12 too (Fedora 45), whose QQmlPrivate::CachedQmlUnit has no unused2
+
 * Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-6
 - The config is destroyed before the application: a qs kill while the reload popup shows no longer crashes
 
