@@ -45,7 +45,8 @@ Nightdrive's `install.sh` does this itself, with `includepkgs` limiting the repo
 
 Each lives in its own folder as `<name>/<name>.spec`. The sources are downloaded from the spec's `Source` URLs, so the
 repo holds only specs. Ghostty's Zig dependencies can't be: `ghostty/sources.sh` fetches them when the SRPM is made, and
-the build uses Zig's own release of the version Ghostty needs (Fedora's is newer). Deck's crates are vendored the
+the build uses Zig's own release of the version Ghostty needs (Fedora's is newer). COPR may make the SRPM on a
+ppc64le builder: the script then downloads that Zig itself, so a new Zig version needs its sum in `sources.sha256` too. Deck's crates are vendored the
 same way (`deck/sources.sh`), as COPR's builds have no network. wayvnc has neatvnc and aml built in (meson subprojects, static,
 versions at the top of its spec): their 1.0 sonames would replace the ones Fedora's Weston needs. Its patch (Hyprland's
 black cursor off the output) is beside the spec, and `wayvnc/sources.sh` puts it with the sources. It leaves the COPR
