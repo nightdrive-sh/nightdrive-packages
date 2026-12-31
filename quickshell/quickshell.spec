@@ -14,7 +14,7 @@
 
 Name:               quickshell
 Version:            0.3.2
-Release:            7%{?dist}
+Release:            8%{?dist}
 Summary:            Flexible QtQuick based desktop shell toolkit
 # Code is LGPL, Hyprland protocols are BSD-3-Clause, wlr protocols are HPND-sell-variant
 License:            LGPL-3.0-or-later and BSD-3-Clause and HPND-sell-variant
@@ -36,6 +36,9 @@ Patch:              quickshell-qml-unit-cache.patch
 # Ours: the config is destroyed before the application, whose end closes the wayland connection. A `qs kill` while the
 # reload popup showed crashed the shell on its way out (Nightdrive #5969, upstream's issue 950).
 Patch:              quickshell-exit-order.patch
+# Ours: the .desktop files are read again only when an applications folder changes, not at every file made in the home
+# folder, and an app in two folders keeps its object (Nightdrive #6382).
+Patch:              quickshell-desktop-entry-scan.patch
 
 BuildRequires:      cmake
 BuildRequires:      cmake(Qt6Core)
@@ -118,6 +121,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/*.desktop
 %{_qt6_qmldir}/Quickshell/
 
 %changelog
+* Thu Dec 31 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-8
+- The .desktop files are read again only when an applications folder changes, not at every file made in the home folder
+
 * Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.3.2-7
 - The QML cache's patch builds with Qt 6.12 too (Fedora 45), whose QQmlPrivate::CachedQmlUnit has no unused2
 

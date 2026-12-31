@@ -1,0 +1,347 @@
+desktopentry: read the .desktop files only when an applications folder changes
+
+DesktopEntryMonitor watched the applications folders and every folder above them up to /, and any change in any of them
+read all .desktop files again: each file made in the home folder, and each write to ~/.local/share. A change above now
+only looks whether an applications folder appeared, went or was replaced, or a symlink in one broke or
+leads somewhere again (Nightdrive #6382). With it:
+- an applications folder missing at the start is noticed when it is made; it wasn't watched at all
+- folders in them made later are watched too, at any depth
+- the .desktop files are watched themselves: one written in place was noticed only by the next change in the home folder
+- an app found in two folders keeps its object over a scan, where it got a new one each time
+
+Ours, not offered upstream: its CONTRIBUTING.md takes no changes from AI agents. The monitor is the same in master
+(31.12.2026).
+
+diff --git a/src/core/desktopentry.cpp b/src/core/desktopentry.cpp
+--- a/src/core/desktopentry.cpp
++++ b/src/core/desktopentry.cpp
+@@ -515,18 +515,25 @@
+ 	auto newEntries = QHash<QString, DesktopEntry*>();
+ 	auto newLowercaseEntries = QHash<QString, DesktopEntry*>();
+ 
+-	for (const auto& data: scanResults) {
++	// An id found in several folders is the last one's. Only that one is made or updated: going through them all gave
++	// the entry to the first and a new object to the last on every scan.
++	auto winners = QHash<QString, qsizetype>();
++	for (qsizetype i = 0; i < scanResults.size(); i++) {
++		const auto& data = scanResults.at(i);
++		if (data.hidden || !data.name.isEmpty()) winners.insert(data.id, i);
++	}
++
++	for (qsizetype i = 0; i < scanResults.size(); i++) {
++		const auto& data = scanResults.at(i);
++		if (winners.value(data.id, -1) != i) {
++			qCDebug(logDesktopEntry) << "Skipping desktop entry" << data.id;
++			continue;
++		}
++
+ 		auto lowerId = data.id.toLower();
+ 
+ 		if (data.hidden) {
+-			if (auto* victim = newEntries.take(data.id)) victim->deleteLater();
+ 			newLowercaseEntries.remove(lowerId);
+-
+-			if (auto it = oldEntries.find(data.id); it != oldEntries.end()) {
+-				it.value()->deleteLater();
+-				oldEntries.erase(it);
+-			}
+-
+ 			qCDebug(logDesktopEntry) << "Masking hidden desktop entry" << data.id;
+ 			continue;
+ 		}
+@@ -542,24 +549,8 @@
+ 			dentry->updateState(data);
+ 		}
+ 
+-		if (!dentry->isValid()) {
+-			qCDebug(logDesktopEntry) << "Skipping desktop entry" << data.id;
+-			if (!oldEntries.contains(data.id)) {
+-				dentry->deleteLater();
+-			}
+-			continue;
+-		}
+-
+ 		qCDebug(logDesktopEntry) << "Found desktop entry" << data.id;
+ 
+-		auto conflictingId = newEntries.contains(data.id);
+-
+-		if (conflictingId) {
+-			qCDebug(logDesktopEntry) << "Replacing old entry for" << data.id;
+-			if (auto* victim = newEntries.take(data.id)) victim->deleteLater();
+-			newLowercaseEntries.remove(lowerId);
+-		}
+-
+ 		newEntries.insert(data.id, dentry);
+ 
+ 		if (newLowercaseEntries.contains(lowerId)) {
+diff --git a/src/core/desktopentrymonitor.cpp b/src/core/desktopentrymonitor.cpp
+--- a/src/core/desktopentrymonitor.cpp
++++ b/src/core/desktopentrymonitor.cpp
+@@ -1,28 +1,20 @@
+ #include "desktopentrymonitor.hpp"
++#include <utility>
+ 
+ #include <qdir.h>
++#include <qfile.h>
+ #include <qfileinfo.h>
+ #include <qfilesystemwatcher.h>
++#include <qhash.h>
+ #include <qobject.h>
++#include <qset.h>
+ #include <qstring.h>
++#include <qstringlist.h>
+ #include <qtmetamacros.h>
++#include <sys/stat.h>
+ 
+ #include "desktopentry.hpp"
+ 
+-namespace {
+-void addPathAndParents(QFileSystemWatcher& watcher, const QString& path) {
+-	watcher.addPath(path);
+-
+-	auto p = QFileInfo(path).absolutePath();
+-	while (!p.isEmpty()) {
+-		watcher.addPath(p);
+-		const auto parent = QFileInfo(p).dir().absolutePath();
+-		if (parent == p) break;
+-		p = parent;
+-	}
+-}
+-} // namespace
+-
+ DesktopEntryMonitor::DesktopEntryMonitor(QObject* parent): QObject(parent) {
+ 	this->debounceTimer.setSingleShot(true);
+ 	this->debounceTimer.setInterval(100);
+@@ -31,7 +23,13 @@
+ 	    &this->watcher,
+ 	    &QFileSystemWatcher::directoryChanged,
+ 	    this,
+-	    &DesktopEntryMonitor::onDirectoryChanged
++	    &DesktopEntryMonitor::onPathChanged
++	);
++	QObject::connect(
++	    &this->watcher,
++	    &QFileSystemWatcher::fileChanged,
++	    this,
++	    &DesktopEntryMonitor::onPathChanged
+ 	);
+ 	QObject::connect(
+ 	    &this->debounceTimer,
+@@ -40,29 +38,151 @@
+ 	    &DesktopEntryMonitor::processChanges
+ 	);
+ 
+-	this->startMonitoring();
++	this->watchRoots();
++	this->watchContents();
++	this->watchLinks();
+ }
+ 
+-void DesktopEntryMonitor::startMonitoring() {
+-	for (const auto& path: DesktopEntryManager::desktopPaths()) {
+-		if (!QDir(path).exists()) continue;
+-		addPathAndParents(this->watcher, path);
+-		this->scanAndWatch(path);
++// Watches what is at the path now. False if there is nothing.
++bool DesktopEntryMonitor::watch(const QString& path) {
++	struct stat info {};
++	if (stat(QFile::encodeName(path).constData(), &info) != 0) {
++		if (this->watched.remove(path)) this->watcher.removePath(path);
++		return false;
++	}
++
++	auto id = FileId(info.st_dev, info.st_ino);
++	auto it = this->watched.constFind(path);
++	if (it != this->watched.constEnd()) {
++		if (it.value() == id) return true;
++		// The watcher follows the old folder or file to where it was moved.
++		this->watcher.removePath(path);
++	}
++
++	// Not when it can't be read, so it is tried again once it can.
++	if (this->watcher.addPath(path)) this->watched.insert(path, id);
++	else this->watched.remove(path);
++	return true;
++}
++
++// Watches the nearest folder there is above what a broken symlink leads to, where it may come back.
++void DesktopEntryMonitor::watchTarget(const QString& link) {
++	auto target = link;
++	for (auto i = 0; i < 16 && QFileInfo(target).isSymLink(); i++) {
++		target = QFileInfo(target).symLinkTarget();
++	}
++
++	auto dir = QFileInfo(target).absolutePath();
++	while (!this->watch(dir)) {
++		auto parent = QFileInfo(dir).absolutePath();
++		if (parent == dir) break;
++		dir = parent;
+ 	}
+ }
+ 
+-void DesktopEntryMonitor::scanAndWatch(const QString& dirPath) {
+-	auto dir = QDir(dirPath);
+-	if (!dir.exists()) return;
++// True if a symlink that led nowhere leads somewhere again, or the other way round: a folder above its target may be
++// moved, which the target's own watch doesn't tell.
++bool DesktopEntryMonitor::watchLinks() {
++	auto changed = false;
++	for (auto it = this->links.constBegin(); it != this->links.constEnd(); ++it) {
++		if (!it.value()) this->watchTarget(it.key());
++		changed = QFileInfo::exists(it.key()) != it.value() || changed;
++	}
++	return changed;
++}
++
++// Watches the applications folders and the folders above them, where a missing one may appear. True if one of them
++// appeared, went or was replaced.
++bool DesktopEntryMonitor::watchRoots() {
++	auto newRoots = QHash<QString, FileId>();
++
++	for (const auto& path: DesktopEntryManager::desktopPaths()) {
++		auto chain = QStringList {QDir::cleanPath(QFileInfo(path).absoluteFilePath())};
++		while (true) {
++			auto parent = QFileInfo(chain.first()).absolutePath();
++			if (parent == chain.first()) break;
++			chain.prepend(parent);
++		}
++
++		// From the top down, each watched before the next is looked for, so one made meanwhile isn't missed.
++		auto exists = true;
++		for (const auto& dir: chain) {
++			if (this->watch(dir)) continue;
++			if (QFileInfo(dir).isSymLink()) {
++				this->watchTarget(dir);
++				// Back since the first look.
++				if (this->watch(dir)) continue;
++			}
++			exists = false;
++		}
++		if (exists) newRoots.insert(chain.last(), this->watched.value(chain.last()));
++	}
++
++	auto changed = newRoots != this->roots;
++	this->roots = newRoots;
++	return changed;
++}
+ 
+-	this->watcher.addPath(dirPath);
++// Watches the folders and .desktop files in the applications folders. A folder's own watch doesn't tell of a file
++// written in place.
++void DesktopEntryMonitor::watchContents() {
++	auto old = std::exchange(this->contents, {});
++	this->links.clear();
++	auto visited = QSet<FileId>();
++	for (const auto& path: this->roots.keys()) this->watchTree(path, visited);
++
++	for (const auto& path: old) {
++		if (this->contents.contains(path) || this->roots.contains(path)) continue;
++		if (this->watched.remove(path)) this->watcher.removePath(path);
++	}
++}
+ 
+-	auto subdirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+-	for (const auto& subdir: subdirs) this->watcher.addPath(subdir.absoluteFilePath());
++void DesktopEntryMonitor::watchTree(const QString& dirPath, QSet<FileId>& visited) {
++	if (!this->watch(dirPath)) return;
++	this->contents.insert(dirPath);
++
++	// A symlink may lead back up.
++	auto id = this->watched.value(dirPath);
++	if (visited.contains(id)) return;
++	visited.insert(id);
++
++	// System: broken symlinks too.
++	auto entries = QDir(dirPath).entryInfoList(
++	    QDir::Dirs | QDir::Files | QDir::System | QDir::NoDotAndDotDot
++	);
++	for (const auto& entry: entries) {
++		auto path = entry.absoluteFilePath();
++		if (entry.isSymLink()) this->links.insert(path, entry.exists());
++		if (entry.isDir()) this->watchTree(path, visited);
++		else if (path.endsWith(".desktop") && this->watch(path)) this->contents.insert(path);
++	}
+ }
+ 
+-void DesktopEntryMonitor::onDirectoryChanged(const QString& /*path*/) {
+-	this->debounceTimer.start();
++void DesktopEntryMonitor::onPathChanged(const QString& path) {
++	// The watcher lets go of a path that was removed.
++	if (!this->watcher.directories().contains(path) && !this->watcher.files().contains(path)) {
++		this->watched.remove(path);
++	}
++
++	if (this->contents.contains(path)) {
++		this->contentsChanged = true;
++		this->debounceTimer.start();
++	} else if (!this->debounceTimer.isActive()) {
++		this->debounceTimer.start();
++	}
+ }
+ 
+-void DesktopEntryMonitor::processChanges() { emit this->desktopEntriesChanged(); }
+\ No newline at end of file
++void DesktopEntryMonitor::processChanges() {
++	// A change above the applications folders, such as any file made in the home folder, matters only if it brought,
++	// took or replaced one of them.
++	auto rootsChanged = this->watchRoots();
++	auto linksChanged = this->watchLinks();
++	if (!rootsChanged && !linksChanged && !this->contentsChanged) return;
++
++	this->contentsChanged = false;
++	// Before the scan, which then sees all that came before the watches.
++	this->watchContents();
++	// One back between the two is scanned at the next look.
++	if (this->watchLinks()) this->debounceTimer.start();
++	emit this->desktopEntriesChanged();
++}
+diff --git a/src/core/desktopentrymonitor.hpp b/src/core/desktopentrymonitor.hpp
+--- a/src/core/desktopentrymonitor.hpp
++++ b/src/core/desktopentrymonitor.hpp
+@@ -1,9 +1,14 @@
+ #pragma once
+ 
++#include <utility>
++
+ #include <qfilesystemwatcher.h>
++#include <qhash.h>
+ #include <qobject.h>
+-#include <qstringlist.h>
++#include <qset.h>
++#include <qstring.h>
+ #include <qtimer.h>
++#include <qtypes.h>
+ 
+ class DesktopEntryMonitor: public QObject {
+ 	Q_OBJECT
+@@ -20,13 +25,27 @@
+ 	void desktopEntriesChanged();
+ 
+ private slots:
+-	void onDirectoryChanged(const QString& path);
++	void onPathChanged(const QString& path);
+ 	void processChanges();
+ 
+ private:
+-	void startMonitoring();
+-	void scanAndWatch(const QString& dirPath);
++	// Device and inode: a path watched before may have become another folder since.
++	using FileId = std::pair<quint64, quint64>;
++
++	bool watch(const QString& path);
++	void watchTarget(const QString& link);
++	bool watchRoots();
++	bool watchLinks();
++	void watchContents();
++	void watchTree(const QString& dirPath, QSet<FileId>& visited);
+ 
+ 	QFileSystemWatcher watcher;
+ 	QTimer debounceTimer;
++	QHash<QString, FileId> watched;
++	// The applications folders that exist, and everything in them that is watched.
++	QHash<QString, FileId> roots;
++	QSet<QString> contents;
++	// The symlinks in them, and whether each led somewhere when last read.
++	QHash<QString, bool> links;
++	bool contentsChanged = false;
+ };
