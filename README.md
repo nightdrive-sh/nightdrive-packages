@@ -50,7 +50,7 @@ ppc64le builder: the script then downloads that Zig itself, so a new Zig version
 same way (`deck/sources.sh`), as COPR's builds have no network. wayvnc has neatvnc and aml built in (meson subprojects, static,
 versions at the top of its spec): their 1.0 sonames would replace the ones Fedora's Weston needs. Its patch (Hyprland's
 black cursor off the output) is beside the spec, and `wayvnc/sources.sh` puts it with the sources. It leaves the COPR
-once Fedora's own wayvnc is 0.10 or later. On Fedora 45 neatvnc gets upstream's three patches for nettle 4 (`neatvnc-nettle4*.patch`). Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
+once Fedora's own wayvnc is 0.10 or later. On Fedora 45 neatvnc gets upstream's four patches for nettle 4 (`neatvnc-nettle4*.patch`; the last, `-dh`, on 44 too). Quickshell's spec is Fedora's at 0.3.2, with upstream's fix after
 it and five patches of ours, all beside the spec, and no crash handler (cpptrace isn't in Fedora). The first of ours adds
 `PointerHold` to `Quickshell.Wayland`, the touchpad's hold gesture, which Qt's wayland client ignores: Nightdrive's
 apps stop a scroll's glide when the fingers land on it, and without it at their first move (Nightdrive #5645). The second adds the

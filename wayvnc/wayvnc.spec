@@ -12,7 +12,7 @@
 
 Name:           wayvnc
 Version:        0.10.2
-Release:        4%{?dist}
+Release:        5%{?dist}
 Summary:        A VNC server for wlroots based Wayland compositors
 
 # wayvnc and aml are ISC; neatvnc is ISC, with a few BSD-2-Clause and BSD-3-Clause files
@@ -23,13 +23,17 @@ Source1:        https://github.com/any1/aml/archive/v%{aml_version}/aml-%{aml_ve
 Source2:        https://github.com/any1/neatvnc/archive/v%{nvnc_version}/neatvnc-%{nvnc_version}.tar.gz
 # Hyprland 0.56 sends an opaque black cursor while the pointer is off the output: clients drew a black square (#1818)
 Patch0:         wayvnc-uniform-cursor.patch
-# Upstream neatvnc's three commits (after 1.0.4) for nettle 4, which Fedora 45 has: 5b190f0fd9, f97805deaa and 8e0d226064.
-# With only the first it builds, but its hashes call nettle with an argument too many, through a cast, and it crashes at
-# the first RSA-AES or Apple login. They need nettle 4, so Fedora 44's 3.10 goes without.
+# Upstream neatvnc's four commits (after 1.0.4) for nettle 4, which Fedora 45 has: 5b190f0fd9, f97805deaa, 8e0d226064 and
+# 8057ec4ad6. With only the first it builds, but its hashes call nettle with an argument too many, through a cast, and it
+# crashes at the first RSA-AES or Apple login. Without the last, nettle 4's base16 decoder, told its buffer is 0 bytes,
+# writes nothing: the Apple login's prime is then what the stack had, sent to the client, and an even one aborts wayvnc
+# (GMP's division by zero). The first three need nettle 4, so Fedora 44's 3.10 goes without; the last is for both, as
+# nettle 3 only writes the length.
 # For the subproject, so not among %%autosetup's. Drop them with a neatvnc that has them, once Fedora 44 isn't built for.
 Patch100:       neatvnc-nettle4.patch
 Patch101:       neatvnc-nettle4-digest.patch
 Patch102:       neatvnc-nettle4-ws.patch
+Patch103:       neatvnc-nettle4-dh.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
@@ -78,6 +82,7 @@ tar -xzf %{SOURCE2} -C subprojects/neatvnc --strip-components=1
 %patch -P 101 -p1 -d subprojects/neatvnc
 %patch -P 102 -p1 -d subprojects/neatvnc
 %endif
+%patch -P 103 -p1 -d subprojects/neatvnc
 cp -p subprojects/aml/COPYING COPYING.aml
 cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
 
@@ -103,6 +108,10 @@ cp -p subprojects/neatvnc/COPYING COPYING.neatvnc
 %{_mandir}/man1/%{name}ctl.1.*
 
 %changelog
+* Fri Jan 01 2027 Jari Lehtinen <jari@feature.fi> - 0.10.2-5
+- On Fedora 45 an Apple login (Companion's Desktop view, macOS's Screen Sharing) no longer aborts wayvnc: neatvnc's
+  Diffie-Hellman prime was read into a buffer nettle 4 was told is empty (upstream 8057ec4ad6)
+
 * Sun Dec 27 2026 Jari Lehtinen <jari@feature.fi> - 0.10.2-4
 - On Fedora 45: neatvnc with nettle 4 (upstream 5b190f0fd9, f97805deaa and 8e0d226064)
 
